@@ -4,7 +4,7 @@ H100 deployment, TempSeg inference and audited model-result import: [reusable wo
 
 **English** | [简体中文](README.zh-CN.md)
 
-Release notes: [2026-11-20 and version history](CHANGELOG.md).
+Release notes: [2026-11-27 and version history](CHANGELOG.md).
 
 Annotate multi-view robot videos in your browser. Split a recorded episode into action segments and write a caption for each one. Start from scratch or revise FLORA predictions or a saved human annotation.
 
@@ -47,6 +47,14 @@ Refresh discovers additional dates without navigating away and retains offline e
 Registrations persist in `OUTPUT/.dataset-collections.json`; new labels live under `OUTPUT/collections/<collection-id>/<date>/episode_XXXXXX/`. Existing default labels keep their original paths. Stable dataset IDs isolate drafts, source preferences, requests and last-episode positions. Vocabulary selection is global within the current browser. Old default browser workspaces migrate once.
 
 Each date root may provide `flora-sft-v1.json`; without it, that model source is absent. All datasets use `static/caption-vocabulary.json` as the shared server default instead of reading a date-specific vocabulary.
+
+## Appliance state and segment outcomes
+
+In Subtask, seek to a frame where a washer or dryer state changes. Click **设备状态** (Appliance state) and pick the new door or cycle state. Click an existing marker to jump back to it for editing or removal. Each signal is unknown until its first marker and keeps its value until its next marker. For example, a door marked open at frame 120 and closed at frame 420 is open on frames 120–419. Moving a segment boundary leaves the markers at their original frames.
+
+Submission and JSON export store markers as `result.appliance_events` entries with `frame_index`, `signal` and `value`. When markers are present, each segment also includes the `appliance_state` in effect at its start frame.
+
+Each caption card has a result button that toggles `type` between `success` and `fail`. New segments and legacy segments without the field default to `success`. Use the existing split control to isolate a failed part of a segment.
 
 ## Caption vocabulary and free text
 

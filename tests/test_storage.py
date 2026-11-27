@@ -5,6 +5,16 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from storage import AnnotationStore
 
 class StorageTests(unittest.TestCase):
+ def test_segment_type_defaults_and_round_trips(self):
+  with tempfile.TemporaryDirectory() as d:
+   store=AnnotationStore(Path(d),20)
+   segments=[{'start_frame':0,'end_frame':10,'caption':'打开门'},
+             {'start_frame':10,'end_frame':20,'caption':'抓取','type':'fail'}]
+   store.save('甲','subtask',segments)
+   readback=store.get('甲','subtask')['result']['segments']
+   self.assertEqual([segment['type'] for segment in readback],['success','fail'])
+   with self.assertRaises(ValueError):
+    store.save('甲','subtask',[{**segments[0],'end_frame':20,'type':'unknown'}])
  def test_person_type_isolation_and_overwrite(self):
   with tempfile.TemporaryDirectory() as d:
    s=AnnotationStore(Path(d),100)

@@ -1,6 +1,7 @@
-import { splitAt, moveBoundary, mergeAt, mergeSelected } from './segments.mjs?v=19';
+import { splitAt, moveBoundary, mergeAt, mergeSelected } from './segments.mjs?v=20';
 import {validateVocabulary} from './caption-vocabulary.mjs?v=1';
 import {migrateLegacyWorkspace, mountCollections} from './collections.mjs?v=3';
+import {applianceSignals, applianceStateAt, upsertApplianceEvent} from './appliance-state.mjs?v=1';
 
 const $ = id => document.getElementById(id);
 const colors = ['#5a95d4', '#5eaf94', '#9e89db', '#d18c77', '#baa265'];
@@ -26,6 +27,7 @@ let modelPreset = null, modelSourceWarning = '';
 let captionVocabulary = null, vocabularyBusy = false;
 let selectedSource = 'blank';
 let segments = [], past = [], future = [], submitted = [];
+let applianceEvents = [], applianceFrame = 0;
 let author = '', kind = 'subtask', source = null, videos = [], active = -1, zoom = 1, drag = null;
 let loading = false, saving = false;
 let navigationPending = false;
@@ -45,7 +47,7 @@ const previousDraftKey = () => JSON.stringify(['annotation-editor-workspace', (i
 const sourcePreferenceKey = () => JSON.stringify(['annotation-editor-source', (info.dataset_id || info.dataset_name), kind]);
 const legacyDraftKey = name => JSON.stringify(['annotation-editor', (info.dataset_id || info.dataset_name), info.episode_index, name, kind]);
 const blank = () => [{start_frame:0, end_frame:info.frame_count, caption:'', category:''}];
-const snapshot = () => ({segments:structuredClone(segments), source, selectedSource});
+const snapshot = () => ({segments:structuredClone(segments), applianceEvents:structuredClone(applianceEvents), source, selectedSource});
 function sourceChoice(value) {
   if (value === 'FLORA') return 'flora';
   if (/^TempSeg-SFT-v\d+(?:-epoch\d+)?$/.test(value)) return 'model:' + value.toLowerCase();
@@ -298,11 +300,12 @@ function selectSegment(index) {
   master().loopSegment = segment;
   seek(segment.start_frame);
 }
-function change(next, nextSource = source, previous = snapshot()) {
-  if (next === segments && nextSource === source) return;
+function change(next, nextSource = source, previous = snapshot(), nextApplianceEvents = applianceEvents) {
+  if (next === segments && nextSource === source && nextApplianceEvents === applianceEvents) return;
   past.push(previous);
   future = [];
   segments = next;
+  applianceEvents = nextApplianceEvents;
   source = nextSource;
   selectedSource = sourceChoice(source);
   selectedSegments.clear();
@@ -314,7 +317,7 @@ function restore(from, to) {
   if (loading || saving || drag || !from.length) return;
   const previousSource = source;
   to.push(snapshot());
-  ({segments, source} = from.pop());
+  ({segments, applianceEvents = [], source} = from.pop());
   selectedSource = sourceChoice(source);
   selectedSegments.clear();
   selectionAnchor = null;
@@ -574,6 +577,28 @@ function renderCards() {
       updateBatchSelection();
     };
     head.append(selection,number,timestamp);
+    const resultButton = document.createElement('button');
+    resultButton.type = 'button';
+    resultButton.className = 'segment-result';
+    resultButton.setAttribute('aria-label', '第 ' + (i+1) + ' 段标记失败');
+    const syncResult = () => {
+      const failed = segments[i].type === 'fail';
+      resultButton.textContent = failed ? '失败' : '成功';
+      resultButton.setAttribute('aria-pressed', String(failed));
+      resultButton.title = failed ? '点击标为成功' : '点击标为失败';
+    };
+    resultButton.onclick = event => {
+      event.stopPropagation();
+      if (loading || saving || drag) return;
+      past.push(snapshot());
+      future = [];
+      segments[i] = {...segments[i], type: segments[i].type === 'fail' ? 'success' : 'fail'};
+      syncResult();
+      persist();
+      updateButtons();
+    };
+    syncResult();
+    head.append(resultButton);
     if (kind === 'subtask') {
       for (const [mode, label, title] of [
         ['simplify','精简整理','把当前 caption 整理为简洁的 subtask，预览后采用'],
@@ -675,6 +700,8 @@ function updateButtons() {
   $('undo').disabled = !past.length || loading || saving;
   $('redo').disabled = !future.length || loading || saving;
   for (const id of ['submit','mark','blank','import','export','kind','author','source']) $(id).disabled = loading || saving;
+  $('open-appliance').hidden = kind !== 'subtask';
+  $('open-appliance').disabled = loading || saving;
   updateNavigationButtons();
   updateBatchSelection();
 }
@@ -938,6 +965,7 @@ async function context() {
     warn('读取本地草稿时遇到问题：' + error.message);
   }
   segments = [];
+  applianceEvents = [];
   source = null;
   selectedSource = 'blank';
   past = [];
@@ -956,9 +984,15 @@ function askOverwrite() {
   });
 }
 function payload() {
+  const result = {segments:segments.map(({appliance_state, ...segment}) => ({
+    ...segment,
+    type:segment.type ?? 'success',
+    ...(applianceEvents.length ? {appliance_state:applianceStateAt(applianceEvents,segment.start_frame)} : {}),
+  }))};
+  if (applianceEvents.length) result.appliance_events = applianceEvents;
   return {dataset_name:info.dataset_name, ...(info.dataset_id ? {dataset_id:info.dataset_id} : {}), episode_index:info.episode_index, fps:info.fps,
     frame_count:info.frame_count, annotation_type:kind, annotator:author,
-    source_annotation:source, result:{segments}};
+    source_annotation:source, result};
 }
 async function submit() {
   if (saving || loading || drag) return;
@@ -1011,7 +1045,7 @@ async function importSource({selection = $('source').value, restoreDraft = false
     let draft = null, record = null, actualSelection = selection;
     for (const candidate of candidates) {
       draft = restoreDraft ? sourceDraft(candidate) : null;
-      record = draft ? {result:{segments:draft.segments}, source_annotation:draft.source} : null;
+      record = draft ? {result:{segments:draft.segments, appliance_events:draft.applianceEvents}, source_annotation:draft.source} : null;
       if (!record) {
         if (candidate === 'blank') record = {result:{segments:blank()}, source_annotation:null};
         else if (candidate === 'flora') record = kind === 'subtask' ? preset : null;
@@ -1028,15 +1062,17 @@ async function importSource({selection = $('source').value, restoreDraft = false
     if (remember) localStorage.setItem(sourcePreferenceKey(), selection);
     const missing = !record;
     const next = record ? structuredClone(record.result.segments) : blank();
+    const nextEvents = structuredClone(record?.result?.appliance_events || []);
     let nextSource = record?.source_annotation || null;
     if (record && actualSelection.startsWith('person:')) nextSource = actualSelection.slice(7);
     if (resetHistory) {
       segments = next;
+      applianceEvents = nextEvents;
       source = nextSource;
       selectedSource = sourceChoice(source);
       sourceChoices();
       render();
-    } else change(next, nextSource);
+    } else change(next, nextSource, snapshot(), nextEvents);
     sourceChoices();
     status(draft ? '已恢复本地草稿' : '已加载所选来源');
     let message = record?.warning || '';
@@ -1048,6 +1084,7 @@ async function importSource({selection = $('source').value, restoreDraft = false
   } catch(error) {
     if (!segments.length) {
       segments = blank();
+      applianceEvents = [];
       source = null;
       selectedSource = 'blank';
       render();
@@ -1055,6 +1092,75 @@ async function importSource({selection = $('source').value, restoreDraft = false
     sourceChoices();
     warn('加载标注来源失败：' + error.message);
   } finally { loading = false; updateButtons(); }
+}
+function renderApplianceDialog() {
+  $('appliance-frame').textContent = '第 ' + applianceFrame + ' 帧 · ' + seconds(applianceFrame) + ' 秒';
+  const current = applianceStateAt(applianceEvents,applianceFrame);
+  const picker = $('appliance-options');
+  picker.replaceChildren();
+  for (const [signal, {label, options}] of Object.entries(applianceSignals)) {
+    const [device, field] = signal.split('_');
+    const group = document.createElement('fieldset');
+    const description = document.createElement('legend');
+    description.textContent = label + ' · 当前' + options[current[device][field]];
+    group.append(description);
+    for (const [value, text] of Object.entries(options)) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = text;
+      button.onclick = () => setApplianceSignal(signal,value);
+      group.append(button);
+    }
+    picker.append(group);
+  }
+  const list = $('appliance-events');
+  list.replaceChildren();
+  if (!applianceEvents.length) list.textContent = '暂无设备状态点';
+  for (const event of applianceEvents) {
+    const row = document.createElement('li');
+    const {label, options} = applianceSignals[event.signal];
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.textContent = '第 ' + event.frame_index + ' 帧 · ' + label + ' ' + options[event.value];
+    jump.onclick = () => {
+      applianceFrame = event.frame_index;
+      seek(applianceFrame);
+      renderApplianceDialog();
+    };
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = '删除';
+    remove.title = '删除此状态点 · 可撤销';
+    remove.onclick = () => removeApplianceSignal(event);
+    row.append(jump,remove);
+    list.append(row);
+  }
+}
+function openApplianceDialog() {
+  if (kind !== 'subtask' || loading || saving || drag || !master()?.readyState) return;
+  videos.forEach(video => video.pause());
+  applianceFrame = frame();
+  renderApplianceDialog();
+  $('appliance-dialog').showModal();
+}
+function editApplianceEvents(next) {
+  past.push(snapshot());
+  future = [];
+  applianceEvents = next;
+  updateButtons();
+  return persist();
+}
+function setApplianceSignal(signal, value) {
+  if (loading || saving || !$('appliance-dialog').open) return;
+  const event = {frame_index:applianceFrame,signal,value};
+  const stored = editApplianceEvents(upsertApplianceEvent(applianceEvents,event));
+  $('appliance-dialog').close();
+  if (stored) status('已在第 ' + applianceFrame + ' 帧记录设备状态');
+}
+function removeApplianceSignal(event) {
+  if (loading || saving || !$('appliance-dialog').open) return;
+  editApplianceEvents(applianceEvents.filter(row => row !== event));
+  renderApplianceDialog();
 }
 function mark() {
   if (loading || saving) return;
@@ -1251,6 +1357,8 @@ function wire() {
   $('speed').onchange = event => videos.forEach(v => { v.playbackRate = Number(event.target.value); });
   $('loop').onchange = () => { master().loopSegment = segments[active]; };
   $('mark').onclick = mark;
+  $('open-appliance').onclick = openApplianceDialog;
+  $('close-appliance').onclick = () => $('appliance-dialog').close();
   $('scrub').oninput = event => seek(Number(event.target.value));
   wireTimelineScrub();
   $('zoom-in').onclick = () => { zoom = Math.min(8,zoom*2); ruler(); };
@@ -1280,7 +1388,7 @@ function wire() {
     setTimeout(() => URL.revokeObjectURL(url),1000);
   };
   document.addEventListener('keydown', event => {
-    if ($('help-dialog').open || $('overwrite-dialog').open || $('review-dialog').open || $('caption-assist-dialog').open) return;
+    if ($('help-dialog').open || $('overwrite-dialog').open || $('review-dialog').open || $('caption-assist-dialog').open || $('appliance-dialog').open) return;
     if (event.target.matches('textarea,input,select,[contenteditable]')) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault();
@@ -1356,7 +1464,7 @@ async function init() {
 async function recoverDatasetLoad(error) {
   warn('当前数据集加载失败：' + error.message + '。可在上方切换其他数据集。');
   status('加载失败');
-  for (const id of ['submit','mark','import','blank','kind','export']) $(id).disabled=true;
+  for (const id of ['submit','mark','open-appliance','import','blank','kind','export']) $(id).disabled=true;
   try {
     await mountCollections({info:{dataset_id:pageDataset||'default'},api,getKind:()=>kind,
       isBusy:()=>false,beforeLeave:()=>true});

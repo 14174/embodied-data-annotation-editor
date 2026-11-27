@@ -9,7 +9,49 @@ from pathlib import Path
 from threading import Lock
 
 TYPES = {'subtask', 'fine_action'}
+DOOR_STATES = ('open', 'closed', 'unknown')
+CYCLE_STATES = ('idle', 'running', 'finished', 'unknown')
+APPLIANCE_SIGNALS = {
+    'washer_door': DOOR_STATES, 'dryer_door': DOOR_STATES,
+    'washer_cycle': CYCLE_STATES, 'dryer_cycle': CYCLE_STATES,
+}
 WRITE_LOCK = Lock()
+
+
+def validate_appliance_events(events, frame_count):
+    if events is None:
+        return []
+    if not isinstance(events, list):
+        raise ValueError('设备状态打点应为列表')
+    result = {}
+    for row in events:
+        if not isinstance(row, dict):
+            raise ValueError('设备状态打点格式无效')
+        frame, signal, value = row.get('frame_index'), row.get('signal'), row.get('value')
+        if type(frame) is not int or not 0 <= frame < frame_count:
+            raise ValueError('设备状态打点超出视频帧范围')
+        if not isinstance(signal, str) or value not in APPLIANCE_SIGNALS.get(signal, ()):
+            raise ValueError('设备状态或信号不在闭集词表中')
+        if (frame, signal) in result:
+            raise ValueError('同一帧的同一设备信号只能有一条记录')
+        result[frame, signal] = {'frame_index': frame, 'signal': signal, 'value': value}
+    return [result[key] for key in sorted(result)]
+
+
+def attach_appliance_states(segments, events):
+    current = dict.fromkeys(APPLIANCE_SIGNALS, 'unknown')
+    index = 0
+    for segment in segments:
+        frame = segment['start_frame']
+        while index < len(events) and events[index]['frame_index'] <= frame:
+            event = events[index]
+            current[event['signal']] = event['value']
+            index += 1
+        segment['appliance_state'] = {
+            'source': 'video_annotation', 'frame_index': frame,
+            'washer': {'door': current['washer_door'], 'cycle': current['washer_cycle']},
+            'dryer': {'door': current['dryer_door'], 'cycle': current['dryer_cycle']},
+        }
 
 
 def episode_statuses(root, indexes, kind):
@@ -71,14 +113,25 @@ class AnnotationStore:
                 raise ValueError('请补齐每段 caption 后提交')
             if not isinstance(s.get('category', ''), str):
                 raise ValueError('动作类别应为文本')
+            if s.get('type', 'success') not in ('success', 'fail'):
+                raise ValueError('分段结果只能是 success 或 fail')
             end = b
         if end != self.frame_count:
             raise ValueError('最后一段须覆盖到视频末尾')
 
     def save(self, author, kind, segments, source=None, metadata=None, *,
-             protect_existing=False, expected_created_at=None):
+             protect_existing=False, expected_created_at=None, appliance_events=None):
         path = self._path(author, kind)
         self.validate(segments)
+        events = validate_appliance_events(appliance_events, self.frame_count)
+        result = {'segments': [
+            {**{k: s.get(k, '') for k in ('start_frame', 'end_frame', 'caption', 'category')},
+             'type': s.get('type', 'success')}
+            for s in segments
+        ]}
+        if events:
+            result['appliance_events'] = events
+            attach_appliance_states(result['segments'], events)
         with WRITE_LOCK:
             if protect_existing and path.exists():
                 existing = json.loads(path.read_text())
@@ -87,7 +140,7 @@ class AnnotationStore:
             data = dict(metadata or {})
             data.update(annotation_type=kind, annotator=author.strip(), created_at=time.time(),
                         frame_count=self.frame_count, source_annotation=source,
-                        result={'segments': [{k:s.get(k,'') for k in ('start_frame','end_frame','caption','category')} for s in segments]})
+                        result=result)
             self._write(path, data)
         return data
 

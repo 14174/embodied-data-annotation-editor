@@ -17,7 +17,8 @@ export function mergeAt(segments,index) {
   if (index<=0 || index>=segments.length) return segments;
   const a=segments[index-1],b=segments[index];
   const caption=[...new Set([a.caption,b.caption].filter(Boolean))].join('\n');
-  return [...segments.slice(0,index-1),{...a,end_frame:b.end_frame,caption,category:a.category===b.category?a.category:''},...segments.slice(index+1)];
+  const result = (a.type === 'fail' || b.type === 'fail') ? {type:'fail'} : {};
+  return [...segments.slice(0,index-1),{...a,...result,end_frame:b.end_frame,caption,category:a.category===b.category?a.category:''},...segments.slice(index+1)];
 }
 export function mergeSelected(segments, indices) {
   const selected = [...new Set(indices)].sort((a,b) => a-b);
@@ -28,6 +29,7 @@ export function mergeSelected(segments, indices) {
   if (group.some((segment,i) => i && group[i-1].end_frame !== segment.start_frame)) return segments;
   const caption = [...new Set(group.map(s => s.caption).filter(Boolean))].join('\n');
   const category = group.every(s => s.category === group[0].category) ? group[0].category : '';
-  return [...segments.slice(0,first), {...group[0],end_frame:group[group.length-1].end_frame,caption,category},
+  const result = group.some(s => s.type === 'fail') ? {type:'fail'} : {};
+  return [...segments.slice(0,first), {...group[0],...result,end_frame:group[group.length-1].end_frame,caption,category},
     ...segments.slice(last+1)];
 }

@@ -1,5 +1,13 @@
 # Version history / 版本记录
 
+## 2026-11-27 · Appliance state and segment outcomes / 设备状态与分段结果
+
+- Mark washer and dryer door or cycle changes at the current video frame from the **设备状态** (Appliance state) menu. Each signal keeps its value until its next marker. Markers stay at their original frames when segments are edited.
+- Save the markers in `result.appliance_events`. For episodes with markers, submission and JSON export also include `appliance_state` at each segment start. A marker on the start frame applies to that segment. Each signal starts as `unknown`.
+- Set each caption's `type` to `success` or `fail` with one button. Segments without a saved type display as successful. Merging segments preserves a failure label if any selected segment is marked as failed.
+- Subtask 播放器新增「设备状态」。门或运行进度发生变化时只标一次，状态会持续到同一信号的下一个点。分段 caption 新增成功／失败切换，默认成功。两项随草稿保存，提交和导出时写入 JSON。
+- 兼容旧标注。无需迁移数据，更新代码后按原启动参数重启。验证覆盖 18 项 JavaScript 测试、49 项 Python 测试，以及 Chrome 中的段内打点、提交和回读。
+
 ## 2026-11-20 · Player controls and collection paths / 播放与合集路径
 
 - Add `deploy.sh` for environment setup and foreground startup, with optional Linux user-service installation; document Quick Start, collection scanning, SSH access and upgrades.

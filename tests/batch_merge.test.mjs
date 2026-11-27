@@ -22,6 +22,9 @@ assert.equal(segments.mergeSelected(original,[0,.5]),original);
 assert.equal(segments.mergeSelected(original,[0,0]),original);
 assert.equal(segments.mergeSelected(original,[]),original);
 assert.equal(segments.mergeSelected(original,[1,2])[1].category,'place');
+const withFailure=original.map((s,i)=>({...s,type:i===1?'fail':'success'}));
+assert.equal(segments.mergeAt(withFailure,1)[0].type,'fail');
+assert.equal(segments.mergeSelected(withFailure,[0,1,2])[0].type,'fail');
 assert.equal(segments.mergeSelected([{start_frame:0,end_frame:5,caption:'a'},
   {start_frame:6,end_frame:10,caption:'b'}],[0,1]).length,2,'Do not silently bridge gaps');
 console.log('PASS: batch merge, chronological captions, deduplication, categories, invalid/disjoint selection, immutability');

@@ -183,6 +183,7 @@ def create_dataset_app(root, output, dataset=None, dataset_id="default"):
                 payload.get('source_annotation'),
                 {'dataset_name': dataset.root.name, 'dataset_id': dataset_id, 'episode_index': episode, 'fps': dataset.fps, 'model': 'human'},
                 protect_existing=True, expected_created_at=expected,
+                appliance_events=result.get('appliance_events'),
             )
         except AnnotationConflict as error:
             raise HTTPException(409, {'message': '该标注已存在', 'created_at': error.created_at})

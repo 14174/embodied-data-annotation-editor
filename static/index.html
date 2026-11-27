@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>机器人视频标注</title><link rel="stylesheet" href="/editor-static/style.css?v=27"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>机器人视频标注</title><link rel="stylesheet" href="/editor-static/style.css?v=29"></head>
 <body>
 <div class="top-strip"><strong>机器人数据 · 标注工作台</strong><span>独立样例 · 编辑结果单独保存</span><span id="save-status" role="status">正在加载…</span></div>
 <header><div class="brand"><i></i>Temporal Caption <span>编辑</span></div><div class="header-actions">
@@ -50,7 +50,7 @@
   <input id="frame-step" type="number" min="1" step="1" value="10" inputmode="numeric" aria-label="每步移动帧数">
   <span>帧</span>
   <button id="next-frame" aria-label="前进指定帧数" title="前进（→），长按连续移动">＋</button>
-</div><label class="inline"><input type="checkbox" id="loop">区间循环</label><select id="speed" aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select><button id="mark" class="primary mark">＋ 标注 <kbd>M</kbd></button></div>
+</div><label class="inline"><input type="checkbox" id="loop">区间循环</label><select id="speed" aria-label="播放速度"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select><button id="open-appliance" type="button" title="在当前视频帧记录设备状态变化">设备状态</button><button id="mark" class="primary mark">＋ 标注 <kbd>M</kbd></button></div>
 <div class="caption-preview" id="caption-preview">点击播放，用“标注”记录动作边界。</div>
 <div class="hints">空格 播放／暂停 · M 打点 · ← → 按步长移动 · 时间轴拖动边界 · 点击右侧文字直接编辑</div>
 </section>
@@ -59,6 +59,15 @@
 <section class="panel timeline-panel"><div class="section-title"><strong>VIDEO TIMELINE</strong><span id="timeline-hint">拖动分段条或时间游标定位 · 拖动分界线调整区间</span><div><button id="zoom-out" aria-label="缩小时间轴">−</button><span id="zoom-label">1×</span><button id="zoom-in" aria-label="放大时间轴">＋</button></div></div><div id="timeline-scroll"><div id="timeline-content"><div id="ruler"></div><div id="segments-track"></div><div id="playhead" title="拖动时间游标定位"><i></i></div></div></div><div class="timeline-footer"><span id="frame-info"></span><span>首尾固定 · 共享边界 · 按帧吸附</span></div></section>
 <details class="panel signals-panel"><summary>机器人状态曲线 <span>与视频时间同步，点击曲线定位</span></summary><div id="signal-options"></div><div id="signal-plots"></div></details>
 <footer><span id="annotation-stats">—</span><span>草稿保存在此浏览器 · 提交后按标注人与类型独立保存</span></footer>
+<dialog id="appliance-dialog" aria-labelledby="appliance-title">
+  <div class="help-header"><h2 id="appliance-title">设备状态</h2><button id="close-appliance" type="button">关闭 ×</button></div>
+  <div class="help-body">
+    <p id="appliance-frame" class="help-intro"></p>
+    <div id="appliance-options"></div>
+    <h3>已标状态点</h3>
+    <ul id="appliance-events"></ul>
+  </div>
+</dialog>
 <dialog id="collection-dialog" aria-labelledby="collection-title">
 <div class="help-header"><h2 id="collection-title">添加服务器数据合集</h2><button id="collection-close" type="button">关闭 ×</button></div>
 <div class="help-body"><p>填写服务器可访问的合集目录。扫描其直属日期目录，勾选后添加；原始数据保持只读。</p>
@@ -97,6 +106,7 @@
     <p class="help-intro">先选择标注类型和 episode，对照视频核对分段与文字，填写标注人后提交。模型预标注只是起稿，需人工检查。</p>
     <section><h3>多合集与日期切换</h3><p>顶部选择数据合集，再选择日期数据集。合集选项和下方展示绝对路径，可切回此前登记的合集；固定自动扫描目录模式也保留已有合集入口。切换前保存当前草稿，各数据集记住最近 episode 和标注来源；词表在当前浏览器全局共用。点击“添加数据合集”登记服务器目录；扫描后勾选日期并确认。“刷新数据集”发现新日期，不自动切换当前页面。“设为只读”保留标注与导出，禁止提交；可取消归档。</p></section>
     <section><h3>Caption 闭集与自由标注</h3><p>Subtask 每段可从下拉框选择标准 caption，英文原文会填入输入框，也可直接手写。修改为词表之外的内容后显示“自定义”。同一选项可重复使用，不限制操作顺序。顶部可导入 JSON 词表或恢复默认；所选词表在当前浏览器全局保存，跨数据集和 episode 使用；恢复默认同样全局生效。不同机器共享服务端默认词表，个人导入不会自动同步。更换词表不改已有 caption，选择结果可撤销；完成后仍需提交。</p></section>
+    <section><h3>设备状态</h3><p>在 Subtask 页面定位到状态发生变化的那一帧，点播放器旁的“设备状态”，选择变化后的状态。同一信号持续到下一次打点。点击已标状态点可以跳回该帧修改或删除。</p></section>
     <section><h3>1. 署名与“登录”规则</h3>
       <ul>
         <li>当前没有账号密码或登录认证。顶部“标注人”用于提交署名，请每次使用同一个、能区分同事的姓名或代号，避免同名。</li>
@@ -119,7 +129,7 @@
         <li><strong>试标粒度建议：</strong>Subtask 按完整操作目标切分，如“拿起黄色鸭子”；同一目标下连续的靠近、张开夹爪、对准、夹取和抬起通常合在一起。Fine action 可分别标这些可观察的操作阶段。具体边界仍需通过试标统一。</li>
         <li>目标改变、失败重试或独立等待应结合视频判断。不要仅因短暂停顿、光照变亮或视角改变就切段，也不要为贴合总指令而删掉实际发生的操作。</li>
         <li>caption 只写画面能确认的动作、对象及必要方向，不把“准备抓取”写成“已拿起”。遮挡或身份不明时写清可见事实和不确定处，避免猜测。</li>
-        <li>每段只有一个自由文本，不要求中英双语。状态曲线可辅助定位，但夹爪闭合或轨迹变化本身不能证明抓取成功。当前不要求填写 reward 或动作成败评分。</li>
+        <li>每段 caption 可自由填写，不要求中英双语。分段默认成功，点分段旁的「成功」可切换为失败。夹爪闭合或轨迹变化本身不能证明抓取成功。</li>
       </ul>
     </section>
     <section><h3>4. 播放与编辑操作</h3>
@@ -185,5 +195,5 @@
   </form>
 </dialog>
 <datalist id="categories"></datalist>
-<script type="module" src="/editor-static/app.mjs?v=36"></script>
+<script type="module" src="/editor-static/app.mjs?v=38"></script>
 </body></html>

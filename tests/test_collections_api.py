@@ -89,6 +89,29 @@ class CollectionApiTests(unittest.TestCase):
         self.assertEqual(self.client.get('/editor-api/video',params={'dataset':ids[0],'episode':3,'camera':'scene'}).content,b'fixture-video')
         self.assertEqual(self.client.get('/editor-api/info',params={'dataset':'unknown'}).status_code,404)
         self.assertEqual(self.client.get('/editor-api/info',params={'dataset':ids[1],'episode':3}).status_code,404)
+    def test_appliance_events_round_trip_and_project_by_frame(self):
+        self.register()
+        path = '/editor-api/annotation'
+        events = [
+            {'frame_index': 10, 'signal': 'washer_door', 'value': 'closed'},
+            {'frame_index': 4, 'signal': 'washer_door', 'value': 'open'},
+            {'frame_index': 2, 'signal': 'dryer_cycle', 'value': 'running'},
+        ]
+        payload={'episode_index':0,'annotation_type':'subtask','annotator':'test-events',
+                 'result':{'segments':[{'start_frame':a,'end_frame':b,'caption':'动作'}
+                                      for a,b in [(0,5),(5,10),(10,20)]],
+                           'appliance_events':events}}
+        response=self.client.post(path,json=payload)
+        self.assertEqual(response.status_code,200,response.text)
+        saved=self.client.get(path,params={'author':'test-events','kind':'subtask'}).json()['result']
+        self.assertEqual(saved['appliance_events'], sorted(events,key=lambda row:row['frame_index']))
+        states=[row['appliance_state'] for row in saved['segments']]
+        self.assertEqual([s['washer']['door'] for s in states],['unknown','open','closed'])
+        self.assertEqual([s['dryer']['cycle'] for s in states],['unknown','running','running'])
+        for invalid in [events+[events[0]], [{**events[0],'frame_index':20}],
+                        [{**events[0],'value':'running'}], [{**events[0],'signal':'bad'}]]:
+            bad={**payload,'annotator':'invalid','result':{**payload['result'],'appliance_events':invalid}}
+            self.assertEqual(self.client.post(path,json=bad).status_code,422)
     def test_legacy_output_and_preset_are_preserved_and_default_vocab_is_global(self):
         collection=self.register();first,second=[row['id'] for row in collection['datasets']]
         legacy=self.client.get('/editor-api/info').json()

@@ -152,6 +152,14 @@
 .card-head { flex-wrap: wrap; gap: 6px; }
 .card-head .caption-assist-button { margin-left: auto; color: #75d6fb; }
 .card-head .caption-assist-button + button { margin-left: 0; }
+.card-head .segment-result { margin-left: 0; }
+.card-head .segment-result[aria-pressed="true"] { color: #ffc0b7; border-color: #b95b58; background: #3b232e; }
+#appliance-options { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+#appliance-options fieldset { min-width: 0; margin: 0; border: 1px solid var(--border); border-radius: 6px; }
+#appliance-options legend { color: var(--muted); }
+#appliance-options button { margin: 2px; }
+#appliance-events { padding-left: 0; display: grid; gap: 6px; }
+#appliance-events li { display: flex; flex-wrap: wrap; gap: 6px; }
 .caption-assist-footer { flex-shrink: 0; padding: 12px 22px 8px; border-top: 1px solid var(--border); }
 .caption-assist-footer .help-note { margin-bottom: 0; }
 
