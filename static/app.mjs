@@ -365,7 +365,12 @@ function tick() {
   if (at !== lastSignalFrame) drawSignals(at);
   requestAnimationFrame(tick);
 }
+function setVideoPlaybackRate(video, rate) {
+  video.defaultPlaybackRate = rate;
+  video.playbackRate = rate;
+}
 function mountVideos() {
+  const playbackRate = Number($('speed').value);
   const labels = {scene:'场景 / SCENE', left_wrist:'左腕 / LEFT WRIST', right_wrist:'右腕 / RIGHT WRIST'};
   const rank = ['left_wrist', 'scene', 'right_wrist'];
   const suffix = key => key.split('.').at(-1);
@@ -377,6 +382,7 @@ function mountVideos() {
     video.muted = true;
     video.playsInline = true;
     video.preload = 'auto';
+    setVideoPlaybackRate(video, playbackRate);
     video.addEventListener('loadedmetadata', () => {
       if (video.videoWidth > 0 && video.videoHeight > 0) {
         view.style.setProperty('--camera-ratio',video.videoWidth / video.videoHeight);
@@ -1354,7 +1360,10 @@ function wire() {
   $('frame-step').onchange = () => { $('frame-step').value = frameStep(); };
   wireFrameButton($('prev-frame'), -1);
   wireFrameButton($('next-frame'), 1);
-  $('speed').onchange = event => videos.forEach(v => { v.playbackRate = Number(event.target.value); });
+  $('speed').onchange = event => {
+    const playbackRate = Number(event.target.value);
+    videos.forEach(video => setVideoPlaybackRate(video, playbackRate));
+  };
   $('loop').onchange = () => { master().loopSegment = segments[active]; };
   $('mark').onclick = mark;
   $('open-appliance').onclick = openApplianceDialog;
@@ -1406,6 +1415,8 @@ function wire() {
   });
 }
 async function init() {
+  const speed = $('speed');
+  speed.value = speed.querySelector('option[selected]').value;
   [info,preset,submitted] = await Promise.all([api('info'),api('source'),api('annotations')]);
   try { migrateLegacyWorkspace(localStorage,info); } catch { warn('旧草稿迁移失败，请检查浏览器存储空间。'); }
   if (info.episodes) {
